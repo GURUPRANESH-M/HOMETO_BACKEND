@@ -10,7 +10,7 @@ import java.util.Date;
 @Component
 public class JwtUtil {
 
-    private final String SECRET = "";
+    private final String SECRET = "mysecretkeymysecretkeymysecretkey";
 
     public String generateToken(String email) {
         return Jwts.builder()
