@@ -11,6 +11,7 @@ import org.springframework.stereotype.Service;
 
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.UUID;
 
 @Service
 public class GroupService {
@@ -34,6 +35,14 @@ public class GroupService {
         Group group = new Group();
         group.setName(request.getName());
         group.setCreatedBy(user);
+
+        String inviteCode = "HMT-" +
+                UUID.randomUUID()
+                        .toString()
+                        .substring(0, 8)
+                        .toUpperCase();
+
+        group.setInviteCode(inviteCode);
 
         Group savedGroup = groupRepository.save(group);
 

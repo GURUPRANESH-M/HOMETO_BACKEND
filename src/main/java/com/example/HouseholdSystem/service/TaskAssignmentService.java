@@ -17,33 +17,67 @@ public class TaskAssignmentService {
     private final TaskRepository taskRepository;
     private final MembershipRepository membershipRepository;
 
-    public TaskAssignmentService(TaskAssignmentRepository assignmentRepository,
-                                 TaskRepository taskRepository,
-                                 MembershipRepository membershipRepository) {
+    public TaskAssignmentService(
+            TaskAssignmentRepository assignmentRepository,
+            TaskRepository taskRepository,
+            MembershipRepository membershipRepository) {
+
         this.assignmentRepository = assignmentRepository;
         this.taskRepository = taskRepository;
         this.membershipRepository = membershipRepository;
     }
 
-    public void assignTask(Long taskId, AssignTaskRequest request, User user) {
+    @Transactional
+    public void assignTask(
+            Long taskId,
+            AssignTaskRequest request,
+            User user) {
 
         Task task = taskRepository.findById(taskId)
-                .orElseThrow(() -> new RuntimeException("Task not found"));
+                .orElseThrow(() ->
+                        new RuntimeException("Task not found"));
 
-        Membership adminMembership = membershipRepository
-                .findByUserIdAndGroupId(user.getId(), task.getGroup().getId())
-                .orElseThrow(() -> new RuntimeException("Not in group"));
+        Long groupId = task.getGroup().getId();
+
+        Membership adminMembership =
+                membershipRepository
+                        .findByUserIdAndGroupId(
+                                user.getId(),
+                                groupId)
+                        .orElseThrow(() ->
+                                new RuntimeException(
+                                        "You are not a member of this group"));
 
         if (adminMembership.getRole() != Role.ADMIN) {
-            throw new RuntimeException("Only admin can assign tasks");
+            throw new RuntimeException(
+                    "Only admins can assign tasks");
         }
 
         for (Long membershipId : request.getMembershipIds()) {
 
-            Membership member = membershipRepository.findById(membershipId)
-                    .orElseThrow(() -> new RuntimeException("Member not found"));
+            Membership member =
+                    membershipRepository.findById(membershipId)
+                            .orElseThrow(() ->
+                                    new RuntimeException(
+                                            "Member not found: " + membershipId));
+
+            if (!member.getGroup().getId().equals(groupId)) {
+                throw new RuntimeException(
+                        "Cannot assign task to a member from another group");
+            }
+
+            boolean alreadyAssigned =
+                    assignmentRepository.existsByTaskIdAndMembershipId(
+                            taskId,
+                            membershipId
+                    );
+
+            if (alreadyAssigned) {
+                continue;
+            }
 
             TaskAssignment assignment = new TaskAssignment();
+
             assignment.setTask(task);
             assignment.setMembership(member);
             assignment.setTaskStatus(TaskStatus.PENDING);
@@ -52,73 +86,181 @@ public class TaskAssignmentService {
         }
     }
 
-    public void updateStatus(Long assignmentId, TaskStatus status, User loggedInUser) {
-        TaskAssignment assignment = assignmentRepository.findById(assignmentId)
-                .orElseThrow(() -> new RuntimeException("Assignment not found"));
+    public List<TaskAssignment> getAssignments(
+            Long taskId,
+            User currentUser) {
 
-        Membership taskOwnerMembership = assignment.getMembership();
+        Task task = taskRepository.findById(taskId)
+                .orElseThrow(() ->
+                        new RuntimeException("Task not found"));
 
-        Membership actorMembership = membershipRepository
-                .findByUserIdAndGroupId(loggedInUser.getId(), taskOwnerMembership.getGroup().getId())
-                .orElseThrow(() -> new RuntimeException("You are not in this group"));
+        Long groupId = task.getGroup().getId();
 
-        boolean isOwnTask = taskOwnerMembership.getUser().getId().equals(loggedInUser.getId());
-        boolean isActorAdmin = actorMembership.getRole() == Role.ADMIN;
+        membershipRepository
+                .findByUserIdAndGroupId(
+                        currentUser.getId(),
+                        groupId
+                )
+                .orElseThrow(() ->
+                        new RuntimeException(
+                                "You are not a member of this group"
+                        ));
 
-        if (!isOwnTask && !isActorAdmin) {
-            throw new RuntimeException("Permission denied: You can only update your own tasks unless you are an Admin.");
-        }
-
-        assignment.setTaskStatus(status);
-        assignmentRepository.save(assignment);
-    }
-
-    public List<TaskAssignment> getAssignments(Long taskId) {
         return assignmentRepository.findByTaskId(taskId);
     }
 
-    @Transactional
-    public void rotateTasks(Long groupId, User adminUser) {
-        Membership adminMem = membershipRepository.findByUserIdAndGroupId(adminUser.getId(), groupId)
-                .orElseThrow(() -> new RuntimeException("Not in group"));
-        if (adminMem.getRole() != Role.ADMIN) {
-            throw new RuntimeException("Only Admins can rotate tasks");
+    public void updateStatus(
+            Long assignmentId,
+            TaskStatus status,
+            User loggedInUser) {
+
+        TaskAssignment assignment =
+                assignmentRepository.findById(assignmentId)
+                        .orElseThrow(() ->
+                                new RuntimeException(
+                                        "Assignment not found"));
+
+        Task task = assignment.getTask();
+
+        Long groupId = task.getGroup().getId();
+
+        Membership actorMembership =
+                membershipRepository
+                        .findByUserIdAndGroupId(
+                                loggedInUser.getId(),
+                                groupId)
+                        .orElseThrow(() ->
+                                new RuntimeException(
+                                        "You are not a member of this group"));
+
+        Membership taskOwnerMembership =
+                assignment.getMembership();
+
+        if (!taskOwnerMembership
+                .getGroup()
+                .getId()
+                .equals(groupId)) {
+
+            throw new RuntimeException(
+                    "Invalid cross-group assignment");
         }
 
-        List<Task> tasks = taskRepository.findByGroupId(groupId);
-        List<Membership> members = membershipRepository.findByGroupId(groupId);
+        boolean isOwnTask =
+                taskOwnerMembership
+                        .getUser()
+                        .getId()
+                        .equals(loggedInUser.getId());
+
+        boolean isAdmin =
+                actorMembership.getRole() == Role.ADMIN;
+
+        if (!isOwnTask && !isAdmin) {
+            throw new RuntimeException(
+                    "Permission denied: You can only update "
+                            + "your own tasks unless you are an Admin.");
+        }
+
+        assignment.setTaskStatus(status);
+
+        assignmentRepository.save(assignment);
+    }
+
+    @Transactional
+    public void rotateTasks(
+            Long groupId,
+            User adminUser) {
+
+        Membership adminMembership =
+                membershipRepository
+                        .findByUserIdAndGroupId(
+                                adminUser.getId(),
+                                groupId)
+                        .orElseThrow(() ->
+                                new RuntimeException(
+                                        "You are not a member of this group"));
+
+        if (adminMembership.getRole() != Role.ADMIN) {
+            throw new RuntimeException(
+                    "Only admins can rotate tasks");
+        }
+
+        List<Task> tasks =
+                taskRepository.findByGroupId(groupId);
+
+        List<Membership> members =
+                membershipRepository.findByGroupId(groupId);
 
         if (tasks.isEmpty() || members.isEmpty()) {
-            throw new RuntimeException("Need at least one task and one member to rotate");
+            throw new RuntimeException(
+                    "Need at least one task and one member to rotate");
         }
 
         int memberIndex = 0;
+
         for (Task task : tasks) {
 
-            Membership assignedMember = members.get(memberIndex % members.size());
+            Membership assignedMember =
+                    members.get(
+                            memberIndex % members.size());
 
-            TaskAssignment assignment = new TaskAssignment();
-            assignment.setTask(task);
-            assignment.setMembership(assignedMember);
-            assignment.setTaskStatus(TaskStatus.PENDING);
+            boolean alreadyAssigned =
+                    assignmentRepository.existsByTaskIdAndMembershipId(
+                            task.getId(),
+                            assignedMember.getId()
+                    );
 
-            assignmentRepository.save(assignment);
+            if (!alreadyAssigned) {
+
+                TaskAssignment assignment =
+                        new TaskAssignment();
+
+                assignment.setTask(task);
+                assignment.setMembership(assignedMember);
+                assignment.setTaskStatus(TaskStatus.PENDING);
+
+                assignmentRepository.save(assignment);
+            }
 
             memberIndex++;
         }
     }
 
     @Transactional
-    public void removeAssignment(Long assignmentId, User adminUser) {
-        TaskAssignment assignment = assignmentRepository.findById(assignmentId)
-                .orElseThrow(() -> new RuntimeException("Assignment not found"));
+    public void removeAssignment(
+            Long assignmentId,
+            User adminUser) {
 
-        Long groupId = assignment.getTask().getGroup().getId();
-        Membership actor = membershipRepository.findByUserIdAndGroupId(adminUser.getId(), groupId)
-                .orElseThrow(() -> new RuntimeException("Not a member of this group"));
+        TaskAssignment assignment =
+                assignmentRepository.findById(assignmentId)
+                        .orElseThrow(() ->
+                                new RuntimeException(
+                                        "Assignment not found"));
+
+        Task task = assignment.getTask();
+
+        Long groupId = task.getGroup().getId();
+
+        Membership actor =
+                membershipRepository
+                        .findByUserIdAndGroupId(
+                                adminUser.getId(),
+                                groupId)
+                        .orElseThrow(() ->
+                                new RuntimeException(
+                                        "You are not a member of this group"));
 
         if (actor.getRole() != Role.ADMIN) {
-            throw new RuntimeException("Only admins can unassign tasks");
+            throw new RuntimeException(
+                    "Only admins can unassign tasks");
+        }
+
+        if (!assignment.getMembership()
+                .getGroup()
+                .getId()
+                .equals(groupId)) {
+
+            throw new RuntimeException(
+                    "Invalid cross-group assignment");
         }
 
         assignmentRepository.delete(assignment);

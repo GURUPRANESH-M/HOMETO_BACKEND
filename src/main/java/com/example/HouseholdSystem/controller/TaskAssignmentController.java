@@ -1,7 +1,6 @@
 package com.example.HouseholdSystem.controller;
 
 import com.example.HouseholdSystem.dto.AssignTaskRequest;
-import com.example.HouseholdSystem.entity.TaskAssignment;
 import com.example.HouseholdSystem.entity.TaskStatus;
 import com.example.HouseholdSystem.entity.User;
 import com.example.HouseholdSystem.repository.UserRepository;
@@ -10,8 +9,6 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.bind.annotation.*;
-
-import java.util.List;
 
 @RestController
 public class TaskAssignmentController {
@@ -35,9 +32,22 @@ public class TaskAssignmentController {
         return "Task assigned";
     }
 
-    @GetMapping("tasks/{taskId}/assignments")
-    public List<TaskAssignment> getAssignments(@PathVariable Long taskId) {
-        return assignmentService.getAssignments(taskId);
+    @GetMapping("/tasks/{taskId}/assignments")
+    public ResponseEntity<?> getAssignments(
+            @PathVariable Long taskId) {
+
+        try {
+            User user = getCurrentUser();
+
+            return ResponseEntity.ok(
+                    assignmentService.getAssignments(taskId, user)
+            );
+
+        } catch (RuntimeException e) {
+            return ResponseEntity
+                    .status(HttpStatus.FORBIDDEN)
+                    .body(e.getMessage());
+        }
     }
 
     @PatchMapping("/assignments/{assignmentId}/status")

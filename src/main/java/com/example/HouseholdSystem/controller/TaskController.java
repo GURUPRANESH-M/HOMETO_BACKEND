@@ -20,51 +20,119 @@ public class TaskController {
     private final UserRepository userRepository;
     private final TaskAssignmentService assignmentService;
 
-    public TaskController(TaskService taskService, UserRepository userRepository, TaskAssignmentService assignmentService) {
+    public TaskController(
+            TaskService taskService,
+            UserRepository userRepository,
+            TaskAssignmentService assignmentService) {
+
         this.taskService = taskService;
         this.userRepository = userRepository;
         this.assignmentService = assignmentService;
     }
 
     @PostMapping("/{groupId}/tasks")
-    public ResponseEntity<String> createTask(@PathVariable Long groupId,
-                                             @RequestBody CreateTaskRequest request) {
+    public ResponseEntity<String> createTask(
+            @PathVariable Long groupId,
+            @RequestBody CreateTaskRequest request) {
+
         try {
             User user = getCurrentUser();
-            taskService.createTask(groupId, request, user);
-            return ResponseEntity.ok("Task created successfully");
+
+            taskService.createTask(
+                    groupId,
+                    request,
+                    user
+            );
+
+            return ResponseEntity.ok(
+                    "Task created successfully"
+            );
+
         } catch (RuntimeException e) {
-            return ResponseEntity.badRequest().body(e.getMessage());
+            return ResponseEntity.badRequest()
+                    .body(e.getMessage());
         }
     }
 
     @GetMapping("/{groupId}/tasks")
-    public List<Task> getTasks(@PathVariable Long groupId) {
-        return taskService.getTasks(groupId);
+    public ResponseEntity<?> getTasks(
+            @PathVariable Long groupId) {
+
+        try {
+            User user = getCurrentUser();
+
+            List<Task> tasks =
+                    taskService.getTasks(
+                            groupId,
+                            user
+                    );
+
+            return ResponseEntity.ok(tasks);
+
+        } catch (RuntimeException e) {
+            return ResponseEntity
+                    .badRequest()
+                    .body(e.getMessage());
+        }
     }
 
-    @PostMapping("/groups/{groupId}/assignments/rotate")
-    public ResponseEntity<String> rotate(@PathVariable Long groupId) {
-        assignmentService.rotateTasks(groupId, getCurrentUser());
-        return ResponseEntity.ok("Tasks rotated successfully!");
-    }
+    @PostMapping("/{groupId}/assignments/rotate")
+    public ResponseEntity<String> rotate(
+            @PathVariable Long groupId) {
 
-    private User getCurrentUser() {
-        String email = SecurityContextHolder.getContext()
-                .getAuthentication()
-                .getName();
+        try {
+            assignmentService.rotateTasks(
+                    groupId,
+                    getCurrentUser()
+            );
 
-        return userRepository.findByEmail(email)
-                .orElseThrow(() -> new RuntimeException("User not found"));
+            return ResponseEntity.ok(
+                    "Tasks rotated successfully!"
+            );
+
+        } catch (RuntimeException e) {
+            return ResponseEntity
+                    .badRequest()
+                    .body(e.getMessage());
+        }
     }
 
     @DeleteMapping("/{groupId}/tasks/{taskId}")
-    public ResponseEntity<String> deleteTask(@PathVariable Long groupId, @PathVariable Long taskId) {
+    public ResponseEntity<String> deleteTask(
+            @PathVariable Long groupId,
+            @PathVariable Long taskId) {
+
         try {
-            taskService.deleteTask(groupId, taskId, getCurrentUser());
-            return ResponseEntity.ok("Task deleted successfully");
+            taskService.deleteTask(
+                    groupId,
+                    taskId,
+                    getCurrentUser()
+            );
+
+            return ResponseEntity.ok(
+                    "Task deleted successfully"
+            );
+
         } catch (RuntimeException e) {
-            return ResponseEntity.badRequest().body(e.getMessage());
+            return ResponseEntity
+                    .badRequest()
+                    .body(e.getMessage());
         }
+    }
+
+    private User getCurrentUser() {
+
+        String email =
+                SecurityContextHolder
+                        .getContext()
+                        .getAuthentication()
+                        .getName();
+
+        return userRepository
+                .findByEmail(email)
+                .orElseThrow(() ->
+                        new RuntimeException(
+                                "User not found"
+                        ));
     }
 }

@@ -4,7 +4,12 @@ import jakarta.persistence.*;
 import lombok.Data;
 
 @Entity
-@Table(name = "household_groups")
+@Table(
+        name = "household_groups",
+        uniqueConstraints = {
+                @UniqueConstraint(columnNames = "invite_code")
+        }
+)
 @Data
 public class Group {
 
@@ -14,7 +19,10 @@ public class Group {
 
     private String name;
 
+    @Column(name = "invite_code", nullable = false, unique = true)
+    private String inviteCode;
+
     @ManyToOne
-    @JoinColumn(name = "created_by" , nullable = false)
+    @JoinColumn(name = "created_by", nullable = false)
     private User createdBy;
 }
